@@ -367,6 +367,8 @@ class LiveDashboardBridge:
                 'mental_demand': predictions.get('mental_demand'),
                 'risk': predictions.get('risk'),
                 'feedback': copy.deepcopy(self.frustration_feedback),
+                'pulse_rate': self._nan_to_none(self._safe_float(payload.get('pulse_rate'))),
+                'eda': self._nan_to_none(self._safe_float(payload.get('eda'))),
             }
 
     def get_dashboard_data(self) -> dict[str, Any]:
@@ -542,6 +544,9 @@ class LiveDashboardBridge:
             return float(value)
         except Exception:
             return float('nan')
+
+    def _nan_to_none(self, value: float) -> float | None:
+        return None if math.isnan(value) else value
 
     def _pct(self, value: float | None) -> float | None:
         if value is None or math.isnan(value):

@@ -34,28 +34,28 @@
     .pill-row { display: flex; gap: 10px; flex-wrap: wrap; }
     .pill { background: rgba(56, 189, 248, 0.12); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.3); padding: 8px 12px; border-radius: 999px; font-size: 12px; }
     .controls {
-      display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px;
+      display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 10px; margin-bottom: 12px;
     }
     .panel {
       background: rgba(17, 24, 39, 0.96);
-      border: 1px solid rgba(148, 163, 184, 0.18);
-      border-radius: 18px;
-      box-shadow: 0 18px 38px rgba(0, 0, 0, 0.25);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 14px;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.16);
     }
-    .control-card { padding: 14px; }
+    .control-card { padding: 12px 14px; }
     label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
     select, input[type="range"] { width: 100%; }
     select {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px;
     }
-    .metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .metric { padding: 14px; }
+    .metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .metric { padding: 12px; }
     .metric .label { font-size: 12px; color: var(--muted); }
-    .metric .value { font-size: 28px; font-weight: 700; margin-top: 8px; }
-    .metric .sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
-    .layout { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
-    .sidebar { padding: 14px; max-height: calc(100vh - 230px); overflow: auto; }
-    .main { display: grid; gap: 16px; }
+    .metric .value { font-size: 26px; font-weight: 700; margin-top: 6px; }
+    .metric .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .layout { display: grid; grid-template-columns: 360px 1fr; gap: 12px; align-items: start; }
+    .sidebar { padding: 12px; max-height: calc(100vh - 230px); overflow: auto; }
+    .main { display: grid; gap: 12px; }
     .worker-card {
       background: rgba(255, 255, 255, 0.03);
       border: 1px solid transparent;
@@ -77,19 +77,19 @@
     .worker-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin-top: 8px; color: var(--muted); }
     .progress { height: 8px; border-radius: 999px; background: rgba(148,163,184,0.14); overflow: hidden; margin-top: 12px; }
     .progress > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #ef4444); }
-    .detail-grid { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 16px; }
-    .detail-card { padding: 16px; }
+    .detail-grid { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 12px; }
+    .detail-card { padding: 14px; }
     .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
     .detail-head h2, .detail-card h3 { margin: 0; }
-    .stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
-    .stat-box { background: rgba(255,255,255,0.03); border-radius: 14px; padding: 12px; border: 1px solid rgba(148,163,184,0.12); }
+    .stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+    .stat-box { background: rgba(255,255,255,0.03); border-radius: 12px; padding: 10px 12px; border: 1px solid rgba(148,163,184,0.08); }
     .stat-box .k { font-size: 12px; color: var(--muted); }
-    .stat-box .v { font-size: 24px; font-weight: 700; margin-top: 6px; }
-    canvas { width: 100%; height: 280px; background: rgba(255,255,255,0.02); border-radius: 14px; border: 1px solid rgba(148,163,184,0.12); }
-    .alerts, .zones { display: grid; gap: 10px; }
+    .stat-box .v { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    canvas { width: 100%; height: 260px; background: rgba(255,255,255,0.02); border-radius: 12px; border: 1px solid rgba(148,163,184,0.1); }
+    .alerts, .zones { display: grid; gap: 8px; }
     .alert-item, .zone-item { background: rgba(255,255,255,0.03); border: 1px solid rgba(148,163,184,0.12); border-radius: 14px; padding: 12px; }
     .alert-top, .zone-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 6px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .recommendation { font-size: 14px; line-height: 1.5; color: #dbeafe; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.18); border-radius: 14px; padding: 12px; }
 
     .tab-bar { display: flex; gap: 8px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
@@ -115,7 +115,7 @@
     .badge.low { background: rgba(34, 197, 94, 0.18); color: #86efac; }
     .badge.medium { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
 
-    .system-message-banner { margin-bottom: 18px; padding: 14px 18px; border: 1px solid rgba(248, 113, 113, 0.35); background: rgba(239, 68, 68, 0.08); transition: background 0.3s ease, border-color 0.3s ease; }
+    .system-message-banner { margin-bottom: 12px; padding: 12px 16px; border: 1px solid rgba(248, 113, 113, 0.35); background: rgba(239, 68, 68, 0.08); transition: background 0.3s ease, border-color 0.3s ease; }
     .system-message-banner.kind-round1, .system-message-banner.kind-escalation { border-color: rgba(248, 113, 113, 0.6); background: rgba(239, 68, 68, 0.14); }
     .system-message-banner.kind-episode_ended { border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.08); }
     .system-message-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #fca5a5; font-weight: 700; margin-bottom: 4px; }
@@ -154,7 +154,7 @@
       <button type="button" class="tab-btn" id="tabBtnResearch" role="tab" aria-selected="false" aria-controls="researchView">Research</button>
     </div>
 
-    <div class="panel detail-card" id="checkinCard" hidden style="margin-bottom:16px;">
+    <div class="panel detail-card" id="checkinCard" hidden style="margin-bottom:12px;">
       <div class="detail-head">
         <div>
           <h3 id="checkinCardTitle">Quick check</h3>
@@ -215,7 +215,7 @@
       <div class="small" id="systemMessageTime"></div>
     </div>
 
-    <div class="panel control-card" id="checkinBar" style="margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+    <div class="panel control-card" id="checkinBar" style="margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
       <div>
         <strong>Closed-loop check-ins.</strong>
         <span class="muted">CHAP asks a quick question after a High prediction and learns from the answer. You can also report in any time.</span>
@@ -279,7 +279,7 @@
     </div>
 
     <div id="postureView" hidden>
-      <div class="panel control-card" style="margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+      <div class="panel control-card" style="margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <div>
           <strong>Posture monitoring.</strong>
           <span class="muted">Tracks a worker's forward-lean angle and flags it Low, Medium, or High risk. If the risk stays High for about 3 seconds in a row, the worker gets a spoken reminder to correct their posture.</span>
@@ -296,7 +296,7 @@
         </div>
       </div>
 
-      <div class="panel control-card" id="posturePolarPanel" style="margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+      <div class="panel control-card" id="posturePolarPanel" style="margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <div>
           <strong>Posture sensor.</strong>
           <span class="muted" id="postureBleStatus">Not connected</span>
@@ -336,11 +336,11 @@
             </div>
           </div>
           <div class="progress" style="margin-top:14px;"><span id="postureStreakBar" style="width:0%; background: linear-gradient(90deg, #38bdf8, #ef4444);"></span></div>
-          <div class="panel" id="postureGuidanceBanner" hidden style="margin-top:16px; padding:12px 16px;">
+          <div class="panel" id="postureGuidanceBanner" hidden style="margin-top:12px; padding:12px 16px;">
             <div class="system-message-label">Current guidance</div>
             <div class="system-message-text" id="postureGuidanceText"></div>
           </div>
-          <div class="panel system-message-banner" id="postureFeedbackBanner" hidden style="margin-top:16px;">
+          <div class="panel system-message-banner" id="postureFeedbackBanner" hidden style="margin-top:12px;">
             <div class="system-message-label" id="postureFeedbackLabel">Feedback</div>
             <div class="system-message-text" id="postureFeedbackText"></div>
             <div class="small" id="postureFeedbackTime"></div>
@@ -351,7 +351,7 @@
     </div>
 
     <div id="researchView" hidden>
-      <div class="panel detail-card" style="margin-bottom:16px;">
+      <div class="panel detail-card" style="margin-bottom:12px;">
         <h3>Predictions by level</h3>
         <div class="small">Counts of every Low/Medium/High prediction so far this session, per source.</div>
         <div class="stats-grid" id="predictionsByLevel" style="margin-top:12px;"></div>
@@ -360,6 +360,7 @@
         <div class="detail-head">
           <h3>Check-ins</h3>
           <div class="small" id="checkinStatsSummary"></div>
+          <button type="button" id="exportCheckinsCsvBtn" class="demo-btn" style="flex-shrink:0;">Export CSV</button>
         </div>
         <div id="checkinHistoryTable" style="overflow:auto;"></div>
       </div>
@@ -1271,6 +1272,37 @@
       const predictionsByLevel = document.getElementById('predictionsByLevel');
       const checkinStatsSummary = document.getElementById('checkinStatsSummary');
       const checkinHistoryTable = document.getElementById('checkinHistoryTable');
+      const exportCheckinsCsvBtn = document.getElementById('exportCheckinsCsvBtn');
+
+      function csvEscape(value) {
+        const s = value == null ? '' : String(value);
+        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      }
+
+      function downloadCheckinsCsv() {
+        const columns = [
+          'asked_at', 'participant_id', 'trigger_source', 'is_self_report',
+          'stress_label_at_ask', 'mental_label_at_ask', 'posture_label_at_ask',
+          'stressed_raw_answer', 'mental_raw_answer', 'posture_raw_answer',
+          'stressed_agreed', 'mental_agreed', 'posture_agreed', 'free_text',
+        ];
+        const lines = [columns.join(',')];
+        latestCheckinHistory.forEach((r) => {
+          lines.push(columns.map((c) => csvEscape(r[c])).join(','));
+        });
+        const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        a.href = url;
+        a.download = `checkins_${stamp}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      exportCheckinsCsvBtn.addEventListener('click', downloadCheckinsCsv);
 
       let mode = null; // 'pending' | 'self'
       // 'biomarker' (stress+mental, asks both every time) or 'posture' (one
@@ -1437,7 +1469,10 @@
         `).join('');
       }
 
+      let latestCheckinHistory = [];
+
       function renderCheckinStats(stats) {
+        latestCheckinHistory = stats.history || [];
         const stress = stats.by_source.stress;
         const mental = stats.by_source.mental_load;
         const posture = stats.by_source.posture || { asked: 0, answered: 0, agreement_rate: null };

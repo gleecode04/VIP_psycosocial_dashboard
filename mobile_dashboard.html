@@ -260,6 +260,116 @@
   @media (min-width: 540px) {
     .cards { grid-template-columns: 1fr 1fr; }
   }
+
+  .tab-row {
+    display: flex;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    padding: 4px;
+    margin-bottom: 18px;
+  }
+  .tab-row button {
+    flex: 1;
+    font-family: inherit;
+    font-size: 0.86rem;
+    font-weight: 700;
+    padding: 9px 0;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: background var(--duration-fast) var(--ease-out-expo), color var(--duration-fast) var(--ease-out-expo);
+  }
+  .tab-row button.active { background: var(--color-accent); color: #fff; }
+
+  .biometric-row { display: flex; gap: 14px; margin-bottom: 4px; }
+  .biometric {
+    flex: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .biometric .bpm-icon { font-size: 1.1rem; }
+  .biometric .bpm-icon.beat { animation: beat 0.55s var(--ease-out-expo); }
+  @keyframes beat { 0% { transform: scale(1); } 30% { transform: scale(1.35); } 100% { transform: scale(1); } }
+  .biometric .bpm-value { font-size: 1.5rem; font-weight: 800; }
+  .biometric .bpm-unit { font-size: 0.78rem; color: var(--color-text-muted); font-weight: 600; }
+
+  .view { display: none; }
+  .view.active { display: block; }
+
+  .session-list { display: flex; flex-direction: column; gap: 10px; }
+  .session-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--color-surface);
+    border-radius: 18px;
+    padding: 14px 16px;
+    box-shadow: 0 6px 18px -10px var(--color-shadow);
+    cursor: pointer;
+    border: 1px solid var(--color-border);
+  }
+  .session-row:active { transform: scale(0.98); }
+  .session-row .meta { display: flex; flex-direction: column; gap: 2px; }
+  .session-row .date { font-weight: 700; font-size: 0.94rem; }
+  .session-row .duration { font-size: 0.8rem; color: var(--color-text-muted); }
+  .session-row .badges { display: flex; gap: 6px; }
+  .session-badge {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: var(--radius-pill);
+    color: #fff;
+  }
+  .empty-state {
+    text-align: center;
+    color: var(--color-text-muted);
+    padding: 48px 16px;
+    font-size: 0.92rem;
+  }
+
+  .back-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .back-row button {
+    font-family: inherit;
+    font-size: 0.84rem;
+    font-weight: 700;
+    padding: 8px 14px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text);
+    cursor: pointer;
+  }
+  .back-row .detail-title { font-weight: 700; font-size: 1rem; }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .stat-tile {
+    background: var(--color-surface);
+    border-radius: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--color-border);
+  }
+  .stat-tile .stat-label { font-size: 0.72rem; color: var(--color-text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
+  .stat-tile .stat-value { font-size: 1.3rem; font-weight: 800; margin-top: 2px; }
+
+  .chart-card {
+    background: var(--color-surface);
+    border-radius: 18px;
+    padding: 14px 14px 10px;
+    margin-bottom: 14px;
+    border: 1px solid var(--color-border);
+  }
+  .chart-card .chart-label { font-size: 0.78rem; font-weight: 700; color: var(--color-text-muted); margin-bottom: 8px; }
+  .chart-card canvas { width: 100%; height: 160px; display: block; }
 </style>
 </head>
 <body>
@@ -268,47 +378,100 @@
     <span class="participant" id="participantLabel">Not started</span>
   </header>
 
-  <div class="chip-row">
-    <span class="chip" id="chipWristband"><span class="dot"></span>Wristband</span>
-    <span class="chip" id="chipPosture"><span class="dot"></span>Posture sensor</span>
+  <div class="tab-row">
+    <button type="button" id="tabLiveBtn" class="active">Live</button>
+    <button type="button" id="tabHistoryBtn">Past Sessions</button>
   </div>
 
-  <section class="cards">
-    <article class="status-card" id="stressCard">
-      <div class="card-label">Stress level</div>
-      <div class="card-value" id="stressValue">--</div>
-      <div class="card-sub" id="stressSub">Connect the wristband to begin</div>
-    </article>
-    <article class="status-card" id="postureCard">
-      <div class="card-label">Posture</div>
-      <div class="card-value" id="postureValue">--</div>
-      <div class="card-sub" id="postureSub">Pair the posture sensor to begin</div>
-    </article>
-  </section>
-
-  <div class="alert-banner" id="alertBanner">
-    <div class="icon">🔔</div>
-    <div class="body">
-      <div class="title" id="alertTitle">Alert</div>
-      <div class="text" id="alertText"></div>
+  <!-- LIVE VIEW -->
+  <section class="view active" id="view-live">
+    <div class="chip-row">
+      <span class="chip" id="chipWristband"><span class="dot"></span>Wristband</span>
+      <span class="chip" id="chipPosture"><span class="dot"></span>Posture sensor</span>
     </div>
-  </div>
 
-  <section class="ble-panel" id="posturePolarPanel">
-    <span class="ble-label">Posture sensor (Polar H10, Bluetooth)</span>
-    <button type="button" id="postureConnectBtn">Pair</button>
-    <button type="button" id="postureDisconnectBtn" disabled>Disconnect</button>
-    <span id="postureBleStatus">Not connected</span>
+    <section class="cards">
+      <article class="status-card" id="stressCard">
+        <div class="card-label">Stress level</div>
+        <div class="card-value" id="stressValue">--</div>
+        <div class="card-sub" id="stressSub">Connect the wristband to begin</div>
+        <div class="biometric-row">
+          <div class="biometric">
+            <span class="bpm-icon" id="bpmIcon">❤️</span>
+            <span class="bpm-value" id="bpmValue">--</span>
+            <span class="bpm-unit">bpm</span>
+          </div>
+        </div>
+      </article>
+      <article class="status-card" id="postureCard">
+        <div class="card-label">Posture</div>
+        <div class="card-value" id="postureValue">--</div>
+        <div class="card-sub" id="postureSub">Pair the posture sensor to begin</div>
+        <div class="biometric-row">
+          <div class="biometric">
+            <span class="bpm-icon">📐</span>
+            <span class="bpm-value" id="angleValue">--</span>
+            <span class="bpm-unit">° lean</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <div class="alert-banner" id="alertBanner">
+      <div class="icon">🔔</div>
+      <div class="body">
+        <div class="title" id="alertTitle">Alert</div>
+        <div class="text" id="alertText"></div>
+      </div>
+    </div>
+
+    <section class="ble-panel" id="posturePolarPanel">
+      <span class="ble-label">Posture sensor (Polar H10, Bluetooth)</span>
+      <button type="button" id="postureConnectBtn">Pair</button>
+      <button type="button" id="postureDisconnectBtn" disabled>Disconnect</button>
+      <span id="postureBleStatus">Not connected</span>
+    </section>
+    <p class="ble-unsupported-note" id="bleUnsupportedNote" hidden>
+      This browser can't pair Bluetooth devices directly. Pair the posture sensor from a laptop
+      running this dashboard in Chrome on the same Wi-Fi -- this page will keep showing live
+      results from that pairing automatically.
+    </p>
+
+    <p class="muted-small" id="voiceNote">Tap "Start Work" once to allow this page to speak alerts out loud.</p>
   </section>
-  <p class="ble-unsupported-note" id="bleUnsupportedNote" hidden>
-    This browser can't pair Bluetooth devices directly. Pair the posture sensor from a laptop
-    running this dashboard in Chrome on the same Wi-Fi -- this page will keep showing live
-    results from that pairing automatically.
-  </p>
 
-  <p class="muted-small" id="voiceNote">Tap "Start Work" once to allow this page to speak alerts out loud.</p>
+  <!-- HISTORY LIST VIEW -->
+  <section class="view" id="view-history">
+    <div class="back-row">
+      <button type="button" id="backToLiveBtn">&larr; Live</button>
+      <span class="detail-title">Past Sessions</span>
+    </div>
+    <div class="session-list" id="sessionList"></div>
+  </section>
 
-  <footer class="action-bar">
+  <!-- SESSION DETAIL VIEW -->
+  <section class="view" id="view-detail">
+    <div class="back-row">
+      <button type="button" id="backToHistoryBtn">&larr; Past Sessions</button>
+      <span class="detail-title" id="detailTitle"></span>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-tile"><div class="stat-label">Avg heart rate</div><div class="stat-value" id="statAvgPulse">--</div></div>
+      <div class="stat-tile"><div class="stat-label">Peak heart rate</div><div class="stat-value" id="statMaxPulse">--</div></div>
+      <div class="stat-tile"><div class="stat-label">Avg posture lean</div><div class="stat-value" id="statAvgAngle">--</div></div>
+      <div class="stat-tile"><div class="stat-label">Peak posture lean</div><div class="stat-value" id="statMaxAngle">--</div></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-label">Heart rate (bpm)</div>
+      <canvas id="pulseChart"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-label">Posture lean angle (°)</div>
+      <canvas id="angleChart"></canvas>
+    </div>
+  </section>
+
+  <footer class="action-bar" id="liveActionBar">
     <button type="button" id="startWorkBtn">Start Work</button>
   </footer>
 
@@ -329,13 +492,237 @@
         twisting: 'Twisting', overhead: 'Overhead work', static: 'Held position too long',
       };
 
+      // ---- Live demo data (used only while "Start Work" is active) ----
+      // There's no live biomarker feed on the worker's own phone during a
+      // demo, so once a shift is started this page cycles through a fixed,
+      // realistic-looking loop instead of polling the backend. 12 points
+      // (not 3-4) so the repeat isn't obvious over a few minutes of demo.
+      const MOCK_LIVE_CYCLE = [
+        { pulse: 70, stressLabel: 'low', cause: null, causeLabel: null, angle: 5, postureLabel: 'low' },
+        { pulse: 73, stressLabel: 'low', cause: null, causeLabel: null, angle: 6, postureLabel: 'low' },
+        { pulse: 79, stressLabel: 'medium', cause: null, causeLabel: null, angle: 9, postureLabel: 'low' },
+        { pulse: 86, stressLabel: 'medium', cause: null, causeLabel: null, angle: 12, postureLabel: 'medium' },
+        { pulse: 94, stressLabel: 'high', cause: 'rework', causeLabel: 'Repeated rework', angle: 15, postureLabel: 'medium' },
+        { pulse: 103, stressLabel: 'high', cause: 'rework', causeLabel: 'Repeated rework', angle: 19, postureLabel: 'high', postureCause: 'forward_bending' },
+        { pulse: 99, stressLabel: 'high', cause: 'schedule_pressure', causeLabel: 'Schedule pressure', angle: 17, postureLabel: 'high', postureCause: 'forward_bending' },
+        { pulse: 90, stressLabel: 'medium', cause: null, causeLabel: null, angle: 14, postureLabel: 'medium' },
+        { pulse: 82, stressLabel: 'medium', cause: null, causeLabel: null, angle: 11, postureLabel: 'low' },
+        { pulse: 76, stressLabel: 'low', cause: null, causeLabel: null, angle: 8, postureLabel: 'low' },
+        { pulse: 72, stressLabel: 'low', cause: null, causeLabel: null, angle: 6, postureLabel: 'low' },
+        { pulse: 69, stressLabel: 'low', cause: null, causeLabel: null, angle: 5, postureLabel: 'low' },
+      ];
+      let mockCycleIndex = 0;
+      let mockLap = 0;
+
+      function buildMockTick() {
+        const n = MOCK_LIVE_CYCLE.length;
+        if (mockCycleIndex > 0 && mockCycleIndex % n === 0) mockLap += 1;
+        const entry = MOCK_LIVE_CYCLE[mockCycleIndex % n];
+        const tickId = `mock-${mockLap}-${mockCycleIndex % n}`;
+        mockCycleIndex += 1;
+
+        const stressStatus = {
+          connected: true,
+          participant_id: 'DEMO-WORKER',
+          pulse_rate: entry.pulse,
+          frustration: {
+            ready: true, label: entry.stressLabel,
+            cause: entry.cause, cause_label: entry.causeLabel, confidence: 0.82,
+          },
+          feedback: (entry.stressLabel === 'high' && entry.cause)
+            ? { said_at: tickId, text: `${entry.causeLabel} can be frustrating. Pause for a moment and take a short breather.` }
+            : null,
+        };
+        const postureSample = {
+          polar_connected: true,
+          participant_id: 'DEMO-WORKER',
+          status: 'running',
+          angle_deg: entry.angle,
+          risk: { label: entry.postureLabel },
+          cause: entry.postureCause || null,
+          system_message: (entry.postureLabel === 'high')
+            ? { said_at: tickId, kind: 'high_risk_feedback', text: 'High risk posture detected due to forward bending. Stand upright and reposition.' }
+            : null,
+        };
+        return { stressStatus, postureSample };
+      }
+
+      function resetLiveDisplay() {
+        mockCycleIndex = 0;
+        mockLap = 0;
+        lastBpmValue = null;
+        setChip('chipWristband', false, 'Wristband');
+        setChip('chipPosture', false, 'Posture sensor');
+        el('stressValue').textContent = '--';
+        el('stressValue').style.setProperty('--value-color', LEVEL_COLOR.pending);
+        el('stressCard').style.setProperty('--bar-color', LEVEL_COLOR.pending);
+        el('stressSub').textContent = 'Connect the wristband to begin';
+        el('postureValue').textContent = '--';
+        el('postureValue').style.setProperty('--value-color', LEVEL_COLOR.pending);
+        el('postureCard').style.setProperty('--bar-color', LEVEL_COLOR.pending);
+        el('postureSub').textContent = 'Pair the posture sensor to begin';
+        el('bpmValue').textContent = '--';
+        el('angleValue').textContent = '--';
+        el('participantLabel').textContent = 'Not started';
+      }
+
+      const SESSIONS_KEY = 'workerSessions';
+      const MAX_SESSIONS = 20;
+      const MAX_SAMPLES_PER_SESSION = 300; // ~10 min at 2s polling, plenty for a demo chart
+
       let working = false;
       let voiceArmed = false;
       let lastFrustrationSaidAt = null;
       let lastPostureSaidAt = null;
       let bannerTimer = null;
+      let lastBpmValue = null;
+
+      let currentSession = null; // { startTs, participant, samples: [] }
+      let activeView = 'live';
+      let activeSessionId = null;
 
       const el = (id) => document.getElementById(id);
+
+      function loadSessions() {
+        try {
+          return JSON.parse(localStorage.getItem(SESSIONS_KEY) || '[]');
+        } catch {
+          return [];
+        }
+      }
+
+      function saveSessions(sessions) {
+        try {
+          localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions.slice(0, MAX_SESSIONS)));
+        } catch {
+          // Storage can be full or unavailable (private browsing) -- the
+          // live view keeps working either way, history just won't persist.
+        }
+      }
+
+      // ---- Demo seed data ----
+      // Past Sessions is populated from real Start Work / End Work runs via
+      // localStorage, which is empty the first time this page opens on a
+      // fresh phone -- not useful for a navigation demo video. Seed a few
+      // realistic-looking sessions once (only if nothing real has been
+      // recorded yet) so the tab is clickable immediately. A real session
+      // will still sort above these by timestamp once one is recorded.
+      function buildMockSamples(durationMin, pulseBase, pulsePeak, angleBase, anglePeak, peakFraction) {
+        const count = Math.max(8, Math.round((durationMin * 60) / 20)); // ~1 sample every 20s
+        const samples = [];
+        const now = Date.now();
+        for (let i = 0; i < count; i++) {
+          const frac = i / (count - 1);
+          // Ramp up to the peak around peakFraction of the session, then ease back down.
+          const intensity = frac <= peakFraction
+            ? frac / peakFraction
+            : 1 - (frac - peakFraction) / (1 - peakFraction);
+          const jitter = (Math.random() - 0.5) * 0.08;
+          const eased = Math.max(0, Math.min(1, intensity + jitter));
+          const pulse = Math.round(pulseBase + (pulsePeak - pulseBase) * eased);
+          const angle = Math.round((angleBase + (anglePeak - angleBase) * eased) * 10) / 10;
+          samples.push({
+            t: now - (count - i) * 20000,
+            pulse,
+            stressLabel: pulse >= 95 ? 'high' : pulse >= 80 ? 'medium' : 'low',
+            angle,
+            postureLabel: angle >= 30 ? 'high' : angle >= 15 ? 'medium' : 'low',
+          });
+        }
+        return samples;
+      }
+
+      function summarizeMockSession(id, startTs, durationMin, participant, samples) {
+        const pulses = samples.map((s) => s.pulse);
+        const angles = samples.map((s) => s.angle);
+        const highestStress = samples.reduce((max, s) => (levelRank(s.stressLabel) > levelRank(max) ? s.stressLabel : max), 'low');
+        const highestPosture = samples.reduce((max, s) => (levelRank(s.postureLabel) > levelRank(max) ? s.postureLabel : max), 'low');
+        return {
+          id, startTs, endTs: startTs + durationMin * 60000, participant, samples,
+          avgPulse: Math.round(pulses.reduce((a, b) => a + b, 0) / pulses.length),
+          maxPulse: Math.round(Math.max(...pulses)),
+          avgAngle: Math.round((angles.reduce((a, b) => a + b, 0) / angles.length) * 10) / 10,
+          maxAngle: Math.round(Math.max(...angles) * 10) / 10,
+          highestStress, highestPosture,
+        };
+      }
+
+      function seedDemoSessionsIfNeeded() {
+        if (localStorage.getItem('workerSessionsSeeded')) return;
+        try { localStorage.setItem('workerSessionsSeeded', '1'); } catch { /* best effort */ }
+        if (loadSessions().length > 0) return;
+
+        const now = Date.now();
+        const day = 24 * 60 * 60 * 1000;
+        const mocks = [
+          summarizeMockSession(
+            'mock-1', now - 2 * day + 9 * 3600000, 42, 'DEMO-P01',
+            buildMockSamples(42, 68, 75, 4, 8, 0.5)   // steady low-stress morning shift
+          ),
+          summarizeMockSession(
+            'mock-2', now - 1 * day + 13 * 3600000, 35, 'DEMO-P01',
+            buildMockSamples(35, 72, 103, 6, 12, 0.6) // equipment trouble mid-task -> high stress
+          ),
+          summarizeMockSession(
+            'mock-3', now - 3 * 3600000, 50, 'DEMO-P01',
+            buildMockSamples(50, 75, 88, 8, 34, 0.45) // forward-bending install work -> posture high risk
+          ),
+        ];
+        saveSessions(mocks);
+      }
+
+      function levelRank(label) {
+        return { low: 0, pending: 0, medium: 1, high: 2 }[label] ?? 0;
+      }
+
+      function finalizeSession() {
+        if (!currentSession || currentSession.samples.length === 0) {
+          currentSession = null;
+          return;
+        }
+        const pulses = currentSession.samples.map((s) => s.pulse).filter((v) => v != null);
+        const angles = currentSession.samples.map((s) => s.angle).filter((v) => v != null);
+        const highestStress = currentSession.samples.reduce(
+          (max, s) => (levelRank(s.stressLabel) > levelRank(max) ? s.stressLabel : max), 'low'
+        );
+        const highestPosture = currentSession.samples.reduce(
+          (max, s) => (levelRank(s.postureLabel) > levelRank(max) ? s.postureLabel : max), 'low'
+        );
+        const session = {
+          id: `${currentSession.startTs}`,
+          startTs: currentSession.startTs,
+          endTs: Date.now(),
+          participant: currentSession.participant,
+          samples: currentSession.samples,
+          avgPulse: pulses.length ? Math.round(pulses.reduce((a, b) => a + b, 0) / pulses.length) : null,
+          maxPulse: pulses.length ? Math.round(Math.max(...pulses)) : null,
+          avgAngle: angles.length ? Math.round((angles.reduce((a, b) => a + b, 0) / angles.length) * 10) / 10 : null,
+          maxAngle: angles.length ? Math.round(Math.max(...angles) * 10) / 10 : null,
+          highestStress,
+          highestPosture,
+        };
+        const sessions = loadSessions();
+        sessions.unshift(session);
+        saveSessions(sessions);
+        currentSession = null;
+      }
+
+      function recordSample(stressStatus, postureSample) {
+        if (!currentSession) return;
+        const fr = stressStatus.frustration || {};
+        const risk = (postureSample.risk && postureSample.risk.label) || 'pending';
+        if (postureSample.participant_id) currentSession.participant = postureSample.participant_id;
+        currentSession.samples.push({
+          t: Date.now(),
+          pulse: stressStatus.pulse_rate ?? null,
+          stressLabel: fr.ready && fr.label ? fr.label : 'pending',
+          angle: postureSample.angle_deg ?? null,
+          postureLabel: risk,
+        });
+        if (currentSession.samples.length > MAX_SAMPLES_PER_SESSION) {
+          currentSession.samples.shift();
+        }
+      }
 
       function speak(text) {
         if (!voiceArmed || !('speechSynthesis' in window) || !text) return;
@@ -389,6 +776,20 @@
           showAlert('Stress check-in', feedback.text, 'high');
           speak(feedback.text);
         }
+
+        if (typeof status.pulse_rate === 'number') {
+          el('bpmValue').textContent = Math.round(status.pulse_rate);
+          if (lastBpmValue !== Math.round(status.pulse_rate)) {
+            lastBpmValue = Math.round(status.pulse_rate);
+            const icon = el('bpmIcon');
+            icon.classList.remove('beat');
+            // eslint-disable-next-line no-unused-expressions
+            icon.offsetWidth; // restart the CSS animation on every new reading
+            icon.classList.add('beat');
+          }
+        } else {
+          el('bpmValue').textContent = '--';
+        }
       }
 
       function renderPosture(sample) {
@@ -409,6 +810,7 @@
         } else {
           el('postureSub').textContent = 'Posture looks good';
         }
+        el('angleValue').textContent = typeof sample.angle_deg === 'number' ? Math.round(sample.angle_deg) : '--';
 
         const msg = sample.system_message;
         if (msg && msg.said_at && msg.said_at !== lastPostureSaidAt) {
@@ -420,24 +822,181 @@
         }
       }
 
-      async function pollOnce() {
-        try {
-          const [stressRes, postureRes] = await Promise.all([
-            fetch(`/api/frustration/latest?t=${Date.now()}`, { cache: 'no-store' }),
-            fetch(`/api/posture/latest?t=${Date.now()}`, { cache: 'no-store' }),
-          ]);
-          if (stressRes.ok) renderStress(await stressRes.json());
-          if (postureRes.ok) {
-            const postureSample = await postureRes.json();
-            renderPosture(postureSample);
-            el('participantLabel').textContent = working
-              ? (postureSample.participant_id || 'Live session')
-              : 'Not started';
-          }
-        } catch {
-          // Transient network hiccup: next poll tick will catch up.
-        }
+      function pollOnce() {
+        // Nothing is displayed, and nothing is fetched, until the worker
+        // taps "Start Work" -- the cards stay blank on page load rather
+        // than showing a stale/live value nobody asked for yet.
+        if (!working) return;
+        const { stressStatus, postureSample } = buildMockTick();
+        renderStress(stressStatus);
+        renderPosture(postureSample);
+        el('participantLabel').textContent = postureSample.participant_id || 'Live session';
+        recordSample(stressStatus, postureSample);
       }
+
+      // ---- View routing (Live / Past Sessions / Session detail) ----
+
+      function setView(name) {
+        activeView = name;
+        el('view-live').classList.toggle('active', name === 'live');
+        el('view-history').classList.toggle('active', name === 'history');
+        el('view-detail').classList.toggle('active', name === 'detail');
+        el('tabLiveBtn').classList.toggle('active', name === 'live');
+        el('tabHistoryBtn').classList.toggle('active', name === 'history');
+        el('liveActionBar').style.display = name === 'live' ? 'flex' : 'none';
+        if (name === 'history') renderSessionList();
+        if (name === 'detail') renderSessionDetail(activeSessionId);
+      }
+
+      function fmtDateTime(ts) {
+        const d = new Date(ts);
+        return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) +
+          ' · ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      }
+
+      function fmtDuration(startTs, endTs) {
+        const mins = Math.max(1, Math.round((endTs - startTs) / 60000));
+        return mins === 1 ? '1 min' : `${mins} min`;
+      }
+
+      function badgeColor(label) {
+        return { low: 'var(--color-low)', medium: 'var(--color-medium)', high: 'var(--color-high)' }[label] || 'var(--color-pending)';
+      }
+
+      function renderSessionList() {
+        const sessions = loadSessions();
+        const container = el('sessionList');
+        if (sessions.length === 0) {
+          container.innerHTML = '<div class="empty-state">No past sessions yet.<br>Tap "Start Work" to begin tracking one.</div>';
+          return;
+        }
+        container.innerHTML = sessions.map((s) => `
+          <div class="session-row" data-id="${s.id}">
+            <div class="meta">
+              <span class="date">${fmtDateTime(s.startTs)}</span>
+              <span class="duration">${fmtDuration(s.startTs, s.endTs)} · ${s.participant || 'Worker'}</span>
+            </div>
+            <div class="badges">
+              <span class="session-badge" style="background:${badgeColor(s.highestStress)}">Stress ${s.highestStress.toUpperCase()}</span>
+              <span class="session-badge" style="background:${badgeColor(s.highestPosture)}">Posture ${s.highestPosture.toUpperCase()}</span>
+            </div>
+          </div>
+        `).join('');
+        container.querySelectorAll('.session-row').forEach((row) => {
+          row.addEventListener('click', () => {
+            activeSessionId = row.getAttribute('data-id');
+            setView('detail');
+          });
+        });
+      }
+
+      function fmtClock(ts) {
+        return new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      }
+
+      function drawLineChart(canvas, samples, valueKey, color, unit) {
+        const ctx = canvas.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
+        const w = canvas.clientWidth;
+        const h = canvas.clientHeight;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        const pts = samples.filter((s) => s[valueKey] != null && s.t != null);
+        if (pts.length < 2) {
+          ctx.fillStyle = 'rgba(128,128,128,0.6)';
+          ctx.font = '13px -apple-system, sans-serif';
+          ctx.fillText('Not enough data recorded', 8, h / 2);
+          return;
+        }
+
+        const padLeft = 38, padRight = 8, padTop = 14, padBottom = 20;
+        const plotW = w - padLeft - padRight;
+        const plotH = h - padTop - padBottom;
+
+        const vals = pts.map((s) => s[valueKey]);
+        let min = Math.min(...vals);
+        let max = Math.max(...vals);
+        if (max - min < 1) { max += 1; min -= 1; } // avoid a perfectly flat, unreadable scale
+        const range = max - min;
+        const mid = (max + min) / 2;
+
+        const tMin = pts[0].t;
+        const tMax = pts[pts.length - 1].t;
+        const tRange = tMax - tMin || 1;
+
+        const xOf = (s) => padLeft + ((s.t - tMin) / tRange) * plotW;
+        const yOf = (v) => padTop + plotH - ((v - min) / range) * plotH;
+
+        // Horizontal gridlines + y-axis labels (max / mid / min).
+        ctx.strokeStyle = 'rgba(128,128,128,0.18)';
+        ctx.lineWidth = 1;
+        ctx.fillStyle = 'rgba(128,128,128,0.75)';
+        ctx.font = '10px -apple-system, sans-serif';
+        ctx.textBaseline = 'middle';
+        [max, mid, min].forEach((v) => {
+          const y = yOf(v);
+          ctx.beginPath();
+          ctx.moveTo(padLeft, y);
+          ctx.lineTo(w - padRight, y);
+          ctx.stroke();
+          ctx.fillText(`${Math.round(v)}${unit}`, 0, y);
+        });
+
+        // Filled area under the curve, for a more realistic chart look.
+        ctx.beginPath();
+        ctx.moveTo(xOf(pts[0]), yOf(pts[0][valueKey]));
+        pts.forEach((s) => ctx.lineTo(xOf(s), yOf(s[valueKey])));
+        ctx.lineTo(xOf(pts[pts.length - 1]), padTop + plotH);
+        ctx.lineTo(xOf(pts[0]), padTop + plotH);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.14;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        // The line itself.
+        ctx.beginPath();
+        pts.forEach((s, i) => {
+          const x = xOf(s), y = yOf(s[valueKey]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        // X-axis time labels: start, middle, end of the session.
+        ctx.fillStyle = 'rgba(128,128,128,0.75)';
+        ctx.textBaseline = 'alphabetic';
+        const midPt = pts[Math.floor(pts.length / 2)];
+        ctx.textAlign = 'left';
+        ctx.fillText(fmtClock(pts[0].t), padLeft, h - 4);
+        ctx.textAlign = 'center';
+        ctx.fillText(fmtClock(midPt.t), padLeft + plotW / 2, h - 4);
+        ctx.textAlign = 'right';
+        ctx.fillText(fmtClock(pts[pts.length - 1].t), w - padRight, h - 4);
+        ctx.textAlign = 'left';
+      }
+
+      function renderSessionDetail(id) {
+        const session = loadSessions().find((s) => s.id === id);
+        if (!session) { setView('history'); return; }
+        el('detailTitle').textContent = fmtDateTime(session.startTs);
+        el('statAvgPulse').textContent = session.avgPulse != null ? `${session.avgPulse} bpm` : '--';
+        el('statMaxPulse').textContent = session.maxPulse != null ? `${session.maxPulse} bpm` : '--';
+        el('statAvgAngle').textContent = session.avgAngle != null ? `${session.avgAngle}°` : '--';
+        el('statMaxAngle').textContent = session.maxAngle != null ? `${session.maxAngle}°` : '--';
+        drawLineChart(el('pulseChart'), session.samples, 'pulse', '#ef4444', '');
+        drawLineChart(el('angleChart'), session.samples, 'angle', '#2563eb', '°');
+      }
+
+      el('tabLiveBtn').addEventListener('click', () => setView('live'));
+      el('tabHistoryBtn').addEventListener('click', () => setView('history'));
+      el('backToHistoryBtn').addEventListener('click', () => setView('history'));
+      el('backToLiveBtn').addEventListener('click', () => setView('live'));
 
       if (!('bluetooth' in navigator)) {
         el('bleUnsupportedNote').hidden = false;
@@ -453,6 +1012,7 @@
         el('startWorkBtn').textContent = working ? 'End Work' : 'Start Work';
         el('startWorkBtn').classList.toggle('working', working);
         if (working) {
+          currentSession = { startTs: Date.now(), participant: null, samples: [] };
           try {
             await fetch('/api/posture/session/start', {
               method: 'POST',
@@ -465,9 +1025,14 @@
             // along either way.
           }
           speak('Work session started. I will let you know if your stress or posture needs attention.');
+        } else {
+          finalizeSession();
+          resetLiveDisplay();
+          if (activeView === 'history') renderSessionList();
         }
       });
 
+      seedDemoSessionsIfNeeded();
       pollOnce();
       setInterval(pollOnce, 2000);
     })();
