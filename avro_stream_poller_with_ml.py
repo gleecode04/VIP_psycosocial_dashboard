@@ -7,6 +7,7 @@ import boto3
 import pandas as pd
 from flask import Flask, jsonify
 
+import task_context
 from biomarker_runtime import LiveBiomarkerPredictor
 from risk_score import RollingRiskScorer, band_for
 from system_message_api import register_system_message_routes
@@ -44,11 +45,28 @@ MODEL_DIR = os.path.join(os.path.dirname(__file__), "models")
 predictor = LiveBiomarkerPredictor(MODEL_DIR)
 risk_scorer = RollingRiskScorer()
 
+# Every CSV kind the biomarker pipeline can read off S3. eda/temp/pulse are
+# required before a sample counts as "live"; the rest (scr/hr/rmssd/sdnn) feed
+# the rules-based frustration model and are optional -- frustration just stays
+# "not ready" until they show up.
+REQUIRED_KINDS = ("eda", "temp", "pulse")
+OPTIONAL_KINDS = ("scr", "hr", "rmssd", "sdnn")
+ALL_KINDS = REQUIRED_KINDS + OPTIONAL_KINDS
+
 app = Flask(__name__)
 latest_sample = {
     "eda": None,
     "temp": None,
     "pulse_rate": None,
+    "scr": None,
+    "hr": None,
+    "rmssd": None,
+    "sdnn": None,
+    "repeated_failures": 0,
+    "delay_pct": 0.0,
+    "interruptions": 0,
+    "waiting_min": 0.0,
+    "clarification_requests": 0,
     "eda_time": None,
     "temp_time": None,
     "pulse_time": None,
@@ -135,6 +153,10 @@ def choose_value_col(df, kind):
         "eda": ["eda_scl_usiemens", "eda", "EDA", "value"],
         "temp": ["temperature_celsius", "temp_celsius", "temperature", "temp", "value"],
         "pulse": ["pulse_rate", "pulse-rate", "pulse", "hr", "heart_rate", "bpm", "value"],
+        "scr": ["scr", "skin_conductance_response", "peaks_per_minute", "value"],
+        "hr": ["hr", "heart_rate", "bpm", "value"],
+        "rmssd": ["rmssd", "RMSSD", "value"],
+        "sdnn": ["sdnn", "SDNN", "value"],
     }[kind]
 
     for c in preferred:
@@ -181,6 +203,33 @@ def read_last_value(csv_path, kind):
         return ts_val, float(val)
 
     return None, None
+
+
+def read_all_values(csv_path, kind):
+    """Every valid minute in the file as {timestamp: value}, oldest first.
+
+    Empatica uploads the aggregated-per-minute CSVs in batches (~every 10 min), so one
+    download can hold many new minutes. read_last_value() only returns the newest one;
+    this returns them all so each minute can be fed to the predictor (otherwise the
+    frustration baseline and the 3-consecutive-High rule silently skip minutes).
+    """
+    if not os.path.exists(csv_path):
+        return {}
+    df = pd.read_csv(csv_path)
+    if df.empty:
+        return {}
+    ts_col = find_timestamp_col(df)
+    val_col = choose_value_col(df, kind)
+    if not ts_col or not val_col:
+        return {}
+    out = {}
+    for ts_raw, val in zip(df[ts_col], df[val_col]):
+        if pd.isna(val) or pd.isna(ts_raw) or looks_like_epoch_ms(val):
+            continue
+        ts = epoch_ms_to_iso(ts_raw) if looks_like_epoch_ms(ts_raw) else str(ts_raw)
+        if ts:
+            out[ts] = float(val)
+    return dict(sorted(out.items()))
 
 
 def active_date_strings(now_utc):
@@ -245,19 +294,20 @@ def pick_most_recent_participant_and_keys(s3, date_prefixes, date_strings):
             return None
         return max(matches, key=lambda x: x["LastModified"])
 
-    eda_o = newest_ending("_eda.csv")
-    temp_o = newest_ending("_temperature.csv")
-    pulse_o = newest_ending("_pulse-rate.csv")
-
-    if eda_o:
-        keys["eda"] = eda_o["Key"]
-        mods["eda"] = eda_o["LastModified"]
-    if temp_o:
-        keys["temp"] = temp_o["Key"]
-        mods["temp"] = temp_o["LastModified"]
-    if pulse_o:
-        keys["pulse"] = pulse_o["Key"]
-        mods["pulse"] = pulse_o["LastModified"]
+    suffix_by_kind = {
+        "eda": "_eda.csv",
+        "temp": "_temperature.csv",
+        "pulse": "_pulse-rate.csv",
+        "scr": "_scr.csv",
+        "hr": "_hr.csv",
+        "rmssd": "_rmssd.csv",
+        "sdnn": "_sdnn.csv",
+    }
+    for kind in ALL_KINDS:
+        found = newest_ending(suffix_by_kind[kind])
+        if found:
+            keys[kind] = found["Key"]
+            mods[kind] = found["LastModified"]
 
     newest_obj = max(best_objs, key=lambda x: x["LastModified"])
     newest_key_parts = newest_obj["Key"].split("/")
@@ -271,7 +321,8 @@ def pick_most_recent_participant_and_keys(s3, date_prefixes, date_strings):
 
 def poll_loop():
     s3 = make_s3_client()
-    last_sig = None
+    last_ts = None  # newest eda minute already fed to the predictor
+    last_pid = None
     last_mods = {}
 
     print(f"Polling biomarker CSV updates every {POLL_SECONDS}s...")
@@ -283,7 +334,7 @@ def poll_loop():
             prefixes = [f"{S3_BASE_PREFIX}{d}/" for d in days]
             pid, keys, mods, used_prefix = pick_most_recent_participant_and_keys(s3, prefixes, days)
 
-            if not pid or not all(k in keys for k in ("eda", "temp", "pulse")):
+            if not pid or not all(k in keys for k in REQUIRED_KINDS):
                 latest_sample["note"] = "waiting for biomarker files"
                 time.sleep(POLL_SECONDS)
                 continue
@@ -300,67 +351,89 @@ def poll_loop():
 
             local_day = used_prefix.split("/")[-2] if used_prefix else days[0]
             local_dir = os.path.join(LOCAL_BIOMARKER_DIR, local_day, pid)
-            paths = {
-                "eda": os.path.join(local_dir, "eda.csv"),
-                "temp": os.path.join(local_dir, "temperature.csv"),
-                "pulse": os.path.join(local_dir, "pulse-rate.csv"),
+            local_name = {
+                "eda": "eda.csv",
+                "temp": "temperature.csv",
+                "pulse": "pulse-rate.csv",
+                "scr": "scr.csv",
+                "hr": "hr.csv",
+                "rmssd": "rmssd.csv",
+                "sdnn": "sdnn.csv",
             }
+            paths = {k: os.path.join(local_dir, local_name[k]) for k in keys}
 
-            with ThreadPoolExecutor(max_workers=len(paths)) as pool:
+            with ThreadPoolExecutor(max_workers=max(1, len(paths))) as pool:
                 list(pool.map(lambda k: download_key(s3, keys[k], paths[k]), paths))
             for k in paths:
                 last_mods[k] = mods[k]
 
-            eda_ts, eda_val = read_last_value(paths["eda"], "eda")
-            temp_ts, temp_val = read_last_value(paths["temp"], "temp")
-            pulse_ts, pulse_val = read_last_value(paths["pulse"], "pulse")
+            if pid != last_pid:
+                last_ts, last_pid = None, pid
 
-            sig = (eda_ts, temp_ts, pulse_ts, eda_val, temp_val, pulse_val)
+            # Feed EVERY new minute, oldest first. Empatica uploads ~10 minutes at a
+            # time; reading only the newest row would skip the rest and make the
+            # frustration baseline (and the 3-consecutive-High rule) see gaps that
+            # reset the session.
+            series = {k: read_all_values(paths[k], k) for k in paths}
+            new_minutes = [t for t in series.get("eda", {}) if last_ts is None or t > last_ts]
 
-            if sig == last_sig:
-                latest_sample["note"] = "S3 updated but last valid value unchanged (no new minute row yet)"
-                print("[DEBUG] last valid value unchanged:", sig)
+            if not new_minutes:
+                latest_sample["note"] = "S3 updated but no new minute rows yet"
+                print("[DEBUG] no new minute rows since", last_ts)
             else:
-                newest_upload = max(mods.values())
-                observed_latency = (datetime.now(timezone.utc) - newest_upload).total_seconds()
+                newest_upload = max(mods[k] for k in mods if k in keys)
+                for ts in new_minutes:
+                    val = {k: series[k].get(ts) for k in series}
+                    pulse_val = val.get("pulse")
+                    hr_val = val.get("hr")
+                    observed_latency = (datetime.now(timezone.utc) - newest_upload).total_seconds()
 
-                latest_sample.update(
-                    {
-                        "eda": eda_val,
-                        "temp": temp_val,
-                        "pulse_rate": pulse_val,
-                        "eda_time": eda_ts,
-                        "temp_time": temp_ts,
-                        "pulse_time": pulse_ts,
-                        "participant_id": pid,
-                        "source_prefix": used_prefix if used_prefix else prefixes[0],
-                        "updated_at": datetime.now().isoformat(timespec="seconds"),
-                        "observed_latency_seconds": round(observed_latency, 1),
-                        "note": "new minute detected",
-                    }
-                )
-                latest_sample["predictions"] = predictor.update(latest_sample)
-                predictions = latest_sample["predictions"]
-                frustration_info = predictions.get("frustration") or {}
-                mental_info = predictions.get("mental_demand") or {}
-                predictions["risk"] = risk_scorer.score(
-                    frustration_label=frustration_info.get("label"),
-                    mental_label=mental_info.get("label"),
-                    frustration_confidence=frustration_info.get("confidence"),
-                    mental_confidence=mental_info.get("confidence"),
-                )
-                last_sig = sig
-                print(f"Updated /latest (observed S3 latency: {observed_latency:.1f}s):", latest_sample)
+                    latest_sample.update(
+                        {
+                            "eda": val.get("eda"),
+                            "temp": val.get("temp"),
+                            "pulse_rate": pulse_val,
+                            "scr": val.get("scr"),
+                            "hr": hr_val if hr_val is not None else pulse_val,
+                            "rmssd": val.get("rmssd"),
+                            "sdnn": val.get("sdnn"),
+                            "eda_time": ts,
+                            "temp_time": ts,
+                            "pulse_time": ts,
+                            "participant_id": pid,
+                            "source_prefix": used_prefix if used_prefix else prefixes[0],
+                            "updated_at": datetime.now().isoformat(timespec="seconds"),
+                            "observed_latency_seconds": round(observed_latency, 1),
+                            "note": "new minute detected",
+                        }
+                    )
+                    for key in task_context.KEYS:
+                        latest_sample[key] = None
+                    latest_sample.update(task_context.current(pid))
 
-                overall = predictions["risk"]["overall"]
-                print(
-                    f"[ML] {latest_sample['updated_at']} participant={pid} "
-                    f"eda={eda_val} temp={temp_val} pulse={pulse_val} "
-                    f"-> prediction: {band_for(overall).upper()} "
-                    f"(frustration={frustration_info.get('label')} {frustration_info.get('confidence')}, "
-                    f"mental_demand={mental_info.get('label')} {mental_info.get('confidence')}, "
-                    f"risk={overall})"
-                )
+                    latest_sample["predictions"] = predictor.update(latest_sample)
+                    predictions = latest_sample["predictions"]
+                    frustration_info = predictions.get("frustration") or {}
+                    mental_info = predictions.get("mental_demand") or {}
+                    predictions["risk"] = risk_scorer.score(
+                        frustration_label=frustration_info.get("label"),
+                        mental_label=mental_info.get("label"),
+                        frustration_confidence=frustration_info.get("confidence"),
+                        mental_confidence=mental_info.get("confidence"),
+                    )
+                    last_ts = ts
+
+                    overall = predictions["risk"]["overall"]
+                    print(
+                        f"[ML] {latest_sample['updated_at']} participant={pid} "
+                        f"eda={val.get('eda')} temp={val.get('temp')} pulse={pulse_val} "
+                        f"-> prediction: {band_for(overall).upper()} "
+                        f"(frustration={frustration_info.get('label')} {frustration_info.get('confidence')} "
+                        f"reason={frustration_info.get('reason')}, "
+                        f"mental_demand={mental_info.get('label')} {mental_info.get('confidence')}, "
+                        f"risk={overall})"
+                    )
+                print(f"Processed {len(new_minutes)} new minute(s) up to {last_ts}")
 
         except Exception as e:
             print("Poll error:", e)

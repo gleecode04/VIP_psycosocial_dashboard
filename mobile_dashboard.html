@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Worker Status</title>
+<meta name="description" content="Worker-facing live stress and posture status." />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Worker Status" />
+<meta name="theme-color" content="#f4f5f7" />
+<link rel="manifest" href="./mobile_manifest.json" />
+<style>
+  :root {
+    --color-bg: #f4f5f7;
+    --color-surface: #ffffff;
+    --color-surface-raised: #ffffff;
+    --color-text: #15181d;
+    --color-text-muted: #6b7280;
+    --color-border: rgba(15, 18, 23, 0.07);
+    --color-shadow: rgba(15, 18, 23, 0.08);
+
+    --color-low: #22c55e;
+    --color-medium: #f59e0b;
+    --color-high: #ef4444;
+    --color-pending: #9ca3af;
+    --color-accent: #2563eb;
+
+    --radius-card: 28px;
+    --radius-pill: 999px;
+    --space-gutter: 18px;
+
+    --duration-fast: 150ms;
+    --duration-normal: 320ms;
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+    --font-stack: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+      "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --color-bg: #0b0d10;
+      --color-surface: #16181c;
+      --color-surface-raised: #1c1f24;
+      --color-text: #f3f4f6;
+      --color-text-muted: #9aa0a9;
+      --color-border: rgba(255, 255, 255, 0.08);
+      --color-shadow: rgba(0, 0, 0, 0.45);
+    }
+  }
+  :root[data-theme="dark"] {
+    --color-bg: #0b0d10;
+    --color-surface: #16181c;
+    --color-surface-raised: #1c1f24;
+    --color-text: #f3f4f6;
+    --color-text-muted: #9aa0a9;
+    --color-border: rgba(255, 255, 255, 0.08);
+    --color-shadow: rgba(0, 0, 0, 0.45);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-stack);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    padding: max(16px, env(safe-area-inset-top)) var(--space-gutter) calc(96px + env(safe-area-inset-bottom));
+  }
+
+  h1, h2, p { margin: 0; }
+
+  header.topbar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 18px;
+  }
+  header.topbar h1 {
+    font-size: clamp(1.5rem, 1.2rem + 1vw, 1.9rem);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  header.topbar .participant {
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+    font-weight: 500;
+  }
+
+  .chip-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    box-shadow: 0 1px 2px var(--color-shadow);
+  }
+  .chip .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--color-pending);
+    transition: background var(--duration-normal) var(--ease-out-expo);
+  }
+  .chip.on .dot { background: var(--color-low); }
+  .chip.on { color: var(--color-text); }
+
+  .cards {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+
+  .status-card {
+    background: var(--color-surface);
+    border-radius: var(--radius-card);
+    padding: 22px 24px 20px;
+    box-shadow: 0 10px 30px -12px var(--color-shadow), 0 1px 0 var(--color-border);
+    position: relative;
+    overflow: hidden;
+  }
+  .status-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 6px;
+    background: var(--bar-color, var(--color-pending));
+    transition: background var(--duration-normal) var(--ease-out-expo);
+  }
+  .status-card .card-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+    margin-bottom: 6px;
+  }
+  .status-card .card-value {
+    font-size: clamp(2.1rem, 1.6rem + 2vw, 2.6rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--value-color, var(--color-text));
+    transition: color var(--duration-normal) var(--ease-out-expo), transform var(--duration-fast) var(--ease-out-expo);
+    line-height: 1.05;
+  }
+  .status-card .card-sub {
+    margin-top: 6px;
+    font-size: 0.92rem;
+    color: var(--color-text-muted);
+    font-weight: 500;
+  }
+  .status-card.pulse .card-value { transform: scale(1.04); }
+
+  .alert-banner {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    background: var(--color-surface-raised);
+    border-radius: 20px;
+    padding: 16px 18px;
+    margin-bottom: 18px;
+    border-left: 5px solid var(--banner-color, var(--color-high));
+    box-shadow: 0 10px 24px -10px var(--color-shadow);
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity var(--duration-normal) var(--ease-out-expo), transform var(--duration-normal) var(--ease-out-expo);
+  }
+  .alert-banner.visible { opacity: 1; transform: translateY(0); }
+  .alert-banner .icon { font-size: 1.4rem; line-height: 1.5rem; }
+  .alert-banner .body { flex: 1; }
+  .alert-banner .title { font-weight: 700; font-size: 0.9rem; margin-bottom: 2px; }
+  .alert-banner .text { font-size: 0.92rem; color: var(--color-text-muted); }
+
+  .ble-panel {
+    background: var(--color-surface);
+    border-radius: 20px;
+    padding: 14px 16px;
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    border: 1px solid var(--color-border);
+  }
+  .ble-panel .ble-label { font-size: 0.82rem; font-weight: 600; color: var(--color-text-muted); flex: 1 1 100%; }
+  .ble-panel button {
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 700;
+    padding: 8px 14px;
+    border-radius: var(--radius-pill);
+    border: none;
+    background: var(--color-bg);
+    color: var(--color-text);
+    cursor: pointer;
+    transition: transform var(--duration-fast) var(--ease-out-expo), background var(--duration-fast) var(--ease-out-expo);
+  }
+  .ble-panel button:disabled { opacity: 0.4; cursor: default; }
+  .ble-panel button:active:not(:disabled) { transform: scale(0.96); }
+  .ble-panel #postureBleStatus { font-size: 0.82rem; color: var(--color-text-muted); }
+  .ble-unsupported-note {
+    font-size: 0.8rem;
+    color: var(--color-text-muted);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 16px;
+    padding: 12px 14px;
+    margin-bottom: 18px;
+  }
+
+  footer.action-bar {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    padding: 12px var(--space-gutter) calc(14px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--color-bg) 65%, transparent);
+    display: flex;
+    justify-content: center;
+  }
+  #startWorkBtn {
+    font-family: inherit;
+    width: 100%;
+    max-width: 420px;
+    padding: 16px 20px;
+    border-radius: var(--radius-pill);
+    border: none;
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: #fff;
+    background: var(--color-accent);
+    box-shadow: 0 12px 24px -8px rgba(37, 99, 235, 0.45);
+    cursor: pointer;
+    transition: transform var(--duration-fast) var(--ease-out-expo), background var(--duration-normal) var(--ease-out-expo);
+  }
+  #startWorkBtn:active { transform: scale(0.97); }
+  #startWorkBtn.working {
+    background: var(--color-text);
+    box-shadow: 0 12px 24px -8px var(--color-shadow);
+  }
+
+  .muted-small {
+    font-size: 0.74rem;
+    color: var(--color-text-muted);
+    text-align: center;
+    margin-top: 10px;
+  }
+
+  @media (min-width: 540px) {
+    .cards { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Worker Status</h1>
+    <span class="participant" id="participantLabel">Not started</span>
+  </header>
+
+  <div class="chip-row">
+    <span class="chip" id="chipWristband"><span class="dot"></span>Wristband</span>
+    <span class="chip" id="chipPosture"><span class="dot"></span>Posture sensor</span>
+  </div>
+
+  <section class="cards">
+    <article class="status-card" id="stressCard">
+      <div class="card-label">Stress level</div>
+      <div class="card-value" id="stressValue">--</div>
+      <div class="card-sub" id="stressSub">Connect the wristband to begin</div>
+    </article>
+    <article class="status-card" id="postureCard">
+      <div class="card-label">Posture</div>
+      <div class="card-value" id="postureValue">--</div>
+      <div class="card-sub" id="postureSub">Pair the posture sensor to begin</div>
+    </article>
+  </section>
+
+  <div class="alert-banner" id="alertBanner">
+    <div class="icon">🔔</div>
+    <div class="body">
+      <div class="title" id="alertTitle">Alert</div>
+      <div class="text" id="alertText"></div>
+    </div>
+  </div>
+
+  <section class="ble-panel" id="posturePolarPanel">
+    <span class="ble-label">Posture sensor (Polar H10, Bluetooth)</span>
+    <button type="button" id="postureConnectBtn">Pair</button>
+    <button type="button" id="postureDisconnectBtn" disabled>Disconnect</button>
+    <span id="postureBleStatus">Not connected</span>
+  </section>
+  <p class="ble-unsupported-note" id="bleUnsupportedNote" hidden>
+    This browser can't pair Bluetooth devices directly. Pair the posture sensor from a laptop
+    running this dashboard in Chrome on the same Wi-Fi -- this page will keep showing live
+    results from that pairing automatically.
+  </p>
+
+  <p class="muted-small" id="voiceNote">Tap "Start Work" once to allow this page to speak alerts out loud.</p>
+
+  <footer class="action-bar">
+    <button type="button" id="startWorkBtn">Start Work</button>
+  </footer>
+
+  <script type="module" src="./sensor/posture_entry.js"></script>
+  <script>
+    (function () {
+      const LEVEL_COLOR = {
+        low: 'var(--color-low)', medium: 'var(--color-medium)',
+        high: 'var(--color-high)', pending: 'var(--color-pending)',
+      };
+      const LEVEL_WORD = { low: 'LOW', medium: 'MEDIUM', high: 'HIGH', pending: '--' };
+      const POSTURE_WORD = { low: 'GOOD', medium: 'CAUTION', high: 'HIGH RISK', pending: '--' };
+      const CAUSE_LABELS = {
+        rework: 'Repeated rework', schedule_pressure: 'Schedule pressure',
+        equipment: 'Equipment trouble', material_shortage: 'Waiting on materials',
+        poor_communication: 'Unclear instructions',
+        forward_bending: 'Forward bending', side_bending: 'Side bending',
+        twisting: 'Twisting', overhead: 'Overhead work', static: 'Held position too long',
+      };
+
+      let working = false;
+      let voiceArmed = false;
+      let lastFrustrationSaidAt = null;
+      let lastPostureSaidAt = null;
+      let bannerTimer = null;
+
+      const el = (id) => document.getElementById(id);
+
+      function speak(text) {
+        if (!voiceArmed || !('speechSynthesis' in window) || !text) return;
+        try {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.rate = 1.0;
+          window.speechSynthesis.speak(utterance);
+        } catch {
+          // Speech is a nice-to-have on top of the visible banner, never a hard dependency.
+        }
+      }
+
+      function showAlert(title, text, level) {
+        el('alertTitle').textContent = title;
+        el('alertText').textContent = text;
+        el('alertBanner').style.setProperty('--banner-color', LEVEL_COLOR[level] || LEVEL_COLOR.high);
+        el('alertBanner').classList.add('visible');
+        clearTimeout(bannerTimer);
+        bannerTimer = setTimeout(() => el('alertBanner').classList.remove('visible'), 12000);
+      }
+
+      function setChip(id, connected, label) {
+        const chip = el(id);
+        chip.classList.toggle('on', !!connected);
+        chip.querySelector('.dot');
+        chip.lastChild.textContent = label;
+      }
+
+      function renderStress(status) {
+        const connected = !!status.connected;
+        setChip('chipWristband', connected, connected ? 'Wristband connected' : 'Wristband');
+        const fr = status.frustration || {};
+        const label = fr.ready && fr.label ? fr.label : 'pending';
+        el('stressValue').textContent = LEVEL_WORD[label] || '--';
+        el('stressValue').style.setProperty('--value-color', LEVEL_COLOR[label]);
+        el('stressCard').style.setProperty('--bar-color', LEVEL_COLOR[label]);
+        if (!connected) {
+          el('stressSub').textContent = 'Connect the wristband to begin';
+        } else if (!fr.ready) {
+          el('stressSub').textContent = fr.reason || 'Measuring your baseline...';
+        } else if (fr.cause_label) {
+          el('stressSub').textContent = `Likely cause: ${fr.cause_label}`;
+        } else {
+          el('stressSub').textContent = 'Everything looks steady';
+        }
+
+        const feedback = status.feedback;
+        if (feedback && feedback.said_at && feedback.said_at !== lastFrustrationSaidAt) {
+          lastFrustrationSaidAt = feedback.said_at;
+          showAlert('Stress check-in', feedback.text, 'high');
+          speak(feedback.text);
+        }
+      }
+
+      function renderPosture(sample) {
+        const connected = !!sample.polar_connected;
+        setChip('chipPosture', connected, connected ? 'Posture sensor connected' : 'Posture sensor');
+        const label = (sample.risk && sample.risk.label) || 'pending';
+        el('postureValue').textContent = POSTURE_WORD[label] || '--';
+        el('postureValue').style.setProperty('--value-color', LEVEL_COLOR[label]);
+        el('postureCard').style.setProperty('--bar-color', LEVEL_COLOR[label]);
+        if (!connected) {
+          el('postureSub').textContent = 'Pair the posture sensor to begin';
+        } else if (sample.status !== 'running') {
+          el('postureSub').textContent = sample.status === 'calibrating' || sample.status === 'calibrating_forward'
+            ? 'Calibrating... hold still'
+            : 'Waiting to start';
+        } else if (sample.cause) {
+          el('postureSub').textContent = CAUSE_LABELS[sample.cause] || sample.cause;
+        } else {
+          el('postureSub').textContent = 'Posture looks good';
+        }
+
+        const msg = sample.system_message;
+        if (msg && msg.said_at && msg.said_at !== lastPostureSaidAt) {
+          lastPostureSaidAt = msg.said_at;
+          if (msg.kind === 'high_risk_feedback') {
+            showAlert('Posture alert', msg.text, 'high');
+            speak(msg.text);
+          }
+        }
+      }
+
+      async function pollOnce() {
+        try {
+          const [stressRes, postureRes] = await Promise.all([
+            fetch(`/api/frustration/latest?t=${Date.now()}`, { cache: 'no-store' }),
+            fetch(`/api/posture/latest?t=${Date.now()}`, { cache: 'no-store' }),
+          ]);
+          if (stressRes.ok) renderStress(await stressRes.json());
+          if (postureRes.ok) {
+            const postureSample = await postureRes.json();
+            renderPosture(postureSample);
+            el('participantLabel').textContent = working
+              ? (postureSample.participant_id || 'Live session')
+              : 'Not started';
+          }
+        } catch {
+          // Transient network hiccup: next poll tick will catch up.
+        }
+      }
+
+      if (!('bluetooth' in navigator)) {
+        el('bleUnsupportedNote').hidden = false;
+        el('posturePolarPanel').hidden = true;
+      }
+
+      el('startWorkBtn').addEventListener('click', async () => {
+        working = !working;
+        voiceArmed = true;
+        el('voiceNote').textContent = working
+          ? 'Voice alerts are on for this session.'
+          : 'Tap "Start Work" once to allow this page to speak alerts out loud.';
+        el('startWorkBtn').textContent = working ? 'End Work' : 'Start Work';
+        el('startWorkBtn').classList.toggle('working', working);
+        if (working) {
+          try {
+            await fetch('/api/posture/session/start', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ mode: 'dbr' }),
+            });
+          } catch {
+            // The posture sensor may already be mid-session from another
+            // screen (e.g. the admin dashboard) -- this page just follows
+            // along either way.
+          }
+          speak('Work session started. I will let you know if your stress or posture needs attention.');
+        }
+      });
+
+      pollOnce();
+      setInterval(pollOnce, 2000);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "Worker Status",
+  "short_name": "Worker Status",
+  "start_url": "./mobile_dashboard.html",
+  "display": "standalone",
+  "background_color": "#f4f5f7",
+  "theme_color": "#f4f5f7",
+  "orientation": "portrait"
+}

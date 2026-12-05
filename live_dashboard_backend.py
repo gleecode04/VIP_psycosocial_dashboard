@@ -13,6 +13,8 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 import checkin_bridge
+from frustration_coach import INITIAL_STATE as FRUSTRATION_COACH_INITIAL_STATE
+from frustration_coach import advance_frustration_coach
 from stress_state import get_sample_time
 
 
@@ -29,6 +31,12 @@ class LiveDashboardBridge:
         self.session_alerts = {'Frustration': [], 'Mental Demand': []}
         self.latest_sample: dict[str, Any] | None = None
         self.last_signature = None
+        # Cause-aware frustration voice feedback (frustration_coach.py). Computed here,
+        # not in a separate terminal process, so the mobile UI and the admin dashboard
+        # both see the exact same spoken text without needing construction_stress_speech.py
+        # running too.
+        self._frustration_coach_state = FRUSTRATION_COACH_INITIAL_STATE
+        self.frustration_feedback: dict[str, Any] | None = None
         self.status = {
             'connected': False,
             'message': 'Waiting for live stream.',
@@ -148,7 +156,23 @@ class LiveDashboardBridge:
         for task_type in ('Frustration', 'Mental Demand'):
             self._maybe_add_alert(task_type)
 
+        self._advance_frustration_coach(payload, frustration_info)
         self._consider_checkin(payload, point)
+
+    def _advance_frustration_coach(self, payload: dict[str, Any], frustration_info: dict[str, Any]) -> None:
+        participant_id = payload.get('participant_id') or 'LIVE'
+        self._frustration_coach_state, events = advance_frustration_coach(
+            self._frustration_coach_state, participant_id, frustration_info,
+        )
+        for event in events:
+            self.frustration_feedback = {
+                'tier': event.tier,
+                'text': event.text,
+                'cause': event.cause,
+                'cause_label': event.cause_label,
+                'minutes': event.minutes,
+                'said_at': datetime.now().isoformat(timespec='seconds'),
+            }
 
     def _consider_checkin(self, payload: dict[str, Any], point: dict[str, Any]) -> None:
         """Closed-loop step 5: feed this tick's labels to the check-in ask
@@ -328,6 +352,23 @@ class LiveDashboardBridge:
             'recordIndex': rec['index'],
         })
 
+    def get_frustration_status(self) -> dict[str, Any]:
+        """Lightweight status for the mobile UI (and anything else that just
+        wants "what's the worker's stress state right now", not the full
+        historical dashboard payload)."""
+        with self.lock:
+            payload = self.latest_sample or {}
+            predictions = payload.get('predictions') or {}
+            return {
+                'connected': self.status.get('connected', False),
+                'participant_id': payload.get('participant_id'),
+                'note': payload.get('note'),
+                'frustration': predictions.get('frustration'),
+                'mental_demand': predictions.get('mental_demand'),
+                'risk': predictions.get('risk'),
+                'feedback': copy.deepcopy(self.frustration_feedback),
+            }
+
     def get_dashboard_data(self) -> dict[str, Any]:
         with self.lock:
             data = copy.deepcopy(self.base_data)
@@ -335,6 +376,7 @@ class LiveDashboardBridge:
             data['liveStatus'] = copy.deepcopy(self.status)
             data['liveLatestSample'] = copy.deepcopy(self.latest_sample)
             data['liveSystemMessage'] = copy.deepcopy((self.latest_sample or {}).get('system_message'))
+            data['frustrationFeedback'] = copy.deepcopy(self.frustration_feedback)
 
             participant_id = (self.latest_sample or {}).get('participant_id') or 'LIVE'
             for task_type in ('Frustration', 'Mental Demand'):

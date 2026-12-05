@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 import checkin_bridge
 from live_dashboard_backend import LiveDashboardBridge
+from posture_live_bridge import SessionAlreadyActiveError
 from posture_live_bridge import bridge as posture_bridge
 
 ROOT = Path(__file__).resolve().parent
@@ -51,6 +52,13 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/api/posture/latest':
             return self._send_json(posture_bridge.get_latest())
 
+        if path == '/api/frustration/latest':
+            return self._send_json(bridge.get_frustration_status())
+
+        if path == '/mobile':
+            self.path = '/mobile_dashboard.html'
+            return super().do_GET()
+
         if path == '/api/checkin/pending':
             query = parse_qs(parsed.query)
             participant_id = (query.get('participant_id') or [None])[0]
@@ -87,8 +95,22 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({'ok': False, 'error': 'expected {t, ax, ay, az}'}, status=400)
             return self._send_json({'ok': True})
 
-        if path in ('/api/posture/session/start', '/api/posture/session/restart'):
-            posture_bridge.start_session()
+        if path == '/api/posture/session/start':
+            body = self._read_json_body()
+            mode = str(body.get('mode', 'dbr')).lower()
+            if mode not in ('dbr', 'ml'):
+                return self._send_json({'ok': False, 'error': f'invalid mode {mode!r}'}, status=400)
+            try:
+                posture_bridge.start_session(mode=mode)
+            except SessionAlreadyActiveError:
+                return self._send_json(
+                    {'ok': False, 'error': 'session already active; mode is locked until disconnect/restart'},
+                    status=409,
+                )
+            return self._send_json({'ok': True, 'mode': mode})
+
+        if path == '/api/posture/session/restart':
+            posture_bridge.restart_session()
             return self._send_json({'ok': True})
 
         if path == '/api/posture/debug-log':
@@ -164,9 +186,12 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == '__main__':
     url = f'http://127.0.0.1:{PORT}/psychosocial_dashboard.html'
     print(f'Serving integrated dashboard at {url}')
+    print(f'Mobile worker view at http://127.0.0.1:{PORT}/mobile (swap 127.0.0.1 for this machine\'s LAN IP to open from a phone)')
     print(f'Expecting live stream at {LIVE_STREAM_URL}')
     try:
         webbrowser.open(url)
     except Exception:
         pass
-    ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+    # 0.0.0.0, not 127.0.0.1: the mobile worker UI needs to be reachable from a
+    # phone on the same Wi-Fi, not just from this machine.
+    ThreadingHTTPServer(('0.0.0.0', PORT), Handler).serve_forever()

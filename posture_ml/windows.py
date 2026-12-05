@@ -65,6 +65,15 @@ WINDOW_GROUP_COLUMNS = ["participant", "condition", "segment"]
 # Feature columns the pathway doc specifies per window: mean, min, max,
 # spread, slope, movement speed, condition.
 PATHWAY_FEATURES = ["mean", "min", "max", "spread", "slope", "movement_speed", "condition_with"]
+# Three-level condition from the IMU ingestion (Condition3 column). "without" is
+# the reference level, so only active/passive get one-hot columns.
+CONDITION3_LEVELS = ("without", "passive", "active")
+CONDITION3_COLUMNS = ["condition_active", "condition_passive"]
+# Live-deployable feature set: the pathway set minus the condition column. The
+# live bridge never sees a condition, so nothing condition-related may be a feature.
+LIVE_FEATURES = [f for f in PATHWAY_FEATURES if f != "condition_with"]
+# Research-only feature set: live features plus the three-level condition one-hots.
+CONDITION3_FEATURES = LIVE_FEATURES + CONDITION3_COLUMNS
 
 # A few extra, equally leakage-free engineered features tried alongside the
 # pathway's minimal set (see model_specs.py for how these are combined).
@@ -159,6 +168,10 @@ def build_windows(readings: pd.DataFrame, window_size_readings: int = WINDOW_SIZ
                 "window_index": window_index,
                 "condition_with": int(condition == "with"),
             }
+            if "Condition3" in group.columns:
+                cond3 = str(group["Condition3"].iloc[0])
+                row["condition_active"] = int(cond3 == "active")
+                row["condition_passive"] = int(cond3 == "passive")
             row.update(_featurize_window(chunk))
             rows.append(row)
 

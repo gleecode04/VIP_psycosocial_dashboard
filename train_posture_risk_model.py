@@ -44,18 +44,38 @@ from posture_ml.evaluate import (
     best_result,
     majority_class_baseline,
     persistence_baseline,
+    rank_key,
+    rank_key_high_recall,
     run_lopo,
     summarize,
 )
-from posture_ml.model_specs import FEATURE_SETS, MODEL_BUILDERS
-from posture_ml.windows import RISK_LEVELS, WINDOW_SIZE_READINGS, build_dataset
+from posture_ml.model_specs import MODEL_BUILDERS
+from posture_ml.windows import (
+    CONDITION3_FEATURES,
+    EXTENDED_FEATURES,
+    LIVE_FEATURES,
+    RISK_LEVELS,
+    WINDOW_SIZE_READINGS,
+    build_dataset,
+)
+
+# Live model: no condition columns at all (the bridge never sees a condition).
+LIVE_FEATURE_SETS = {
+    "live": LIVE_FEATURES,
+    "live_extended": LIVE_FEATURES + [c for c in EXTENDED_FEATURES if c not in LIVE_FEATURES],
+}
+# Research model: three-level condition one-hots; NOT live-deployable.
+RESEARCH_FEATURE_SETS = {"research": CONDITION3_FEATURES}
+RESEARCH_MODEL_FILENAME = "posture_risk_research_model.joblib"
+LIVE_MODEL_FILENAME = "posture_risk_forecast_model.joblib"
+SELECTION_KEYS = {"high_recall": rank_key_high_recall, "legacy": rank_key}
 
 TARGET_COLUMN = "Next_Posture_risk"
 CURRENT_COLUMN = "window_risk"
 LABELS = tuple(range(len(RISK_LEVELS)))  # (0, 1, 2) == (low, medium, high)
 
 
-def evaluate_all(df) -> list[EvalResult]:
+def evaluate_all(df, feature_sets: dict, oversample_high: bool = False) -> list[EvalResult]:
     results: list[EvalResult] = []
 
     results.append(
@@ -77,9 +97,15 @@ def evaluate_all(df) -> list[EvalResult]:
         )
     )
 
-    for feature_set_name, feature_columns in FEATURE_SETS.items():
+    for feature_set_name, feature_columns in feature_sets.items():
         for model_name, model_builder in MODEL_BUILDERS.items():
-            folds = run_lopo(df, feature_columns, model_builder, target_column=TARGET_COLUMN)
+            folds = run_lopo(
+                df,
+                feature_columns,
+                model_builder,
+                target_column=TARGET_COLUMN,
+                oversample_high=oversample_high,
+            )
             name = f"{feature_set_name}__{model_name}"
             results.append(summarize(name, feature_set_name, model_name, folds, labels=LABELS))
 
@@ -95,20 +121,26 @@ def _fmt_confusion(cm: list[list[int]]) -> str:
 
 
 def print_report(results: list[EvalResult], winner: EvalResult) -> None:
-    header = f"{'model':32s} {'bal_acc':>8s} {'f1_macro':>9s} {'prec':>6s} {'recall':>6s} {'acc':>6s} {'gap':>6s}"
+    header = (
+        f"{'model':32s} {'bal_acc':>8s} {'rec_high':>8s} {'f1_macro':>9s} {'prec':>6s} "
+        f"{'recall':>6s} {'acc':>6s} {'gap':>6s}"
+    )
     print(header)
     print("-" * len(header))
     for r in sorted(results, key=lambda x: x.pooled_metrics["balanced_accuracy"], reverse=True):
         m = r.pooled_metrics
         gap_str = f"{r.generalization_gap:6.3f}" if r.generalization_gap is not None else "   n/a"
         marker = " <== selected" if r is winner else ""
+        rec_high = m.get("recall_high")
+        rec_high_str = f"{rec_high:8.3f}" if rec_high is not None else "     n/a"
         print(
-            f"{r.name:32s} {m['balanced_accuracy']:8.3f} {m['f1']:9.3f} "
+            f"{r.name:32s} {m['balanced_accuracy']:8.3f} {rec_high_str} {m['f1']:9.3f} "
             f"{m['precision']:6.3f} {m['recall']:6.3f} {m['accuracy']:6.3f} {gap_str}{marker}"
         )
     print()
     print("bal_acc/f1/precision/recall are macro-averaged across low/medium/high (each class")
     print("weighted equally, regardless of how rare 'high' is in this dataset)")
+    print("rec_high = recall on the 'high' (Critical) class alone")
     print("gap = mean LOPO train-fold balanced accuracy minus mean test-fold balanced accuracy")
     print()
     print(f"Selected model: {winner.name}")
@@ -126,7 +158,15 @@ def print_report(results: list[EvalResult], winner: EvalResult) -> None:
 
 
 def build_metadata(
-    df, results: list[EvalResult], winner: EvalResult, feature_columns: list[str], window_size_readings: int
+    df,
+    results: list[EvalResult],
+    winner: EvalResult,
+    feature_columns: list[str],
+    window_size_readings: int,
+    *,
+    live_deployable: bool,
+    selection: str,
+    oversample_high: bool,
 ) -> dict:
     window_seconds = window_size_readings / 10  # ~10Hz sampling
     return {
@@ -134,6 +174,14 @@ def build_metadata(
             "clean -> label(DBR, 3-level) -> window(max-severity) -> features -> "
             "Next_Posture_risk -> train -> LOPO test -> evaluate"
         ),
+        "live_deployable": live_deployable,
+        "research_only_note": (
+            None
+            if live_deployable
+            else "Research-only: uses condition one-hot features that the live bridge does not provide. Do not load in posture_live_bridge."
+        ),
+        "selection_criterion": selection,
+        "oversample_high_smote_train_fold": oversample_high,
         "risk_levels": list(RISK_LEVELS),
         "window_aggregation": (
             "window_risk = the WORST reading_risk in the window (max aggregation), not a "
@@ -194,6 +242,35 @@ def build_metadata(
     }
 
 
+def _fit_and_save(df, feature_sets, outdir: Path, model_filename: str, selection: str, oversample_high: bool, live_deployable: bool, window_readings: int) -> None:
+    results = evaluate_all(df, feature_sets, oversample_high=oversample_high)
+    winner = best_result([r for r in results if r.feature_set != "-"], key_fn=SELECTION_KEYS[selection])
+    print_report(results, winner)
+
+    feature_columns = feature_sets[winner.feature_set]
+    final_model = MODEL_BUILDERS[winner.model_name]()
+    X_full, y_full = df[feature_columns], df[TARGET_COLUMN]
+    if oversample_high:
+        from posture_ml.evaluate import oversample_high_fold
+
+        X_full, y_full = oversample_high_fold(X_full, y_full, feature_columns)
+    final_model.fit(X_full, y_full)
+
+    stem = model_filename.rsplit(".joblib", 1)[0]
+    model_path = outdir / model_filename
+    joblib.dump(final_model, model_path)
+    metadata = build_metadata(
+        df, results, winner, feature_columns, window_readings,
+        live_deployable=live_deployable, selection=selection, oversample_high=oversample_high,
+    )
+    metadata_path = outdir / f"{stem}_metadata.json"
+    with open(metadata_path, "w", encoding="utf-8") as f:
+        json.dump(metadata, f, indent=2)
+    print()
+    print(f"Saved model to {model_path}")
+    print(f"Saved metadata to {metadata_path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", default="posture_cleaned(posture_cleaned).csv", help="Path to the cleaned posture CSV")
@@ -204,33 +281,32 @@ def main() -> None:
         default=WINDOW_SIZE_READINGS,
         help="Readings per window (10 ~= 1s at ~10Hz sampling)",
     )
+    parser.add_argument("--selection", choices=sorted(SELECTION_KEYS), default="high_recall")
+    parser.add_argument("--oversample-high", action="store_true", help="SMOTE the high class in each training fold")
+    parser.add_argument("--skip-research", action="store_true", help="Only train the live-deployable model")
+    parser.add_argument("--live-only-outdir", default=None, help="Write the live model here instead of --outdir (for validation runs)")
     args = parser.parse_args()
 
     csv_path = Path(args.csv)
     outdir = Path(args.outdir)
+    live_outdir = Path(args.live_only_outdir) if args.live_only_outdir else outdir
     outdir.mkdir(parents=True, exist_ok=True)
+    live_outdir.mkdir(parents=True, exist_ok=True)
 
     df = build_dataset(csv_path, window_size_readings=args.window_readings)
-    results = evaluate_all(df)
-    winner = best_result([r for r in results if r.feature_set != "-"])
-
-    print_report(results, winner)
-
-    feature_columns = FEATURE_SETS[winner.feature_set]
-    final_model = MODEL_BUILDERS[winner.model_name]()
-    final_model.fit(df[feature_columns], df[TARGET_COLUMN])
-
-    model_path = outdir / "posture_risk_forecast_model.joblib"
-    joblib.dump(final_model, model_path)
-
-    metadata = build_metadata(df, results, winner, feature_columns, args.window_readings)
-    metadata_path = outdir / "posture_risk_forecast_model_metadata.json"
-    with open(metadata_path, "w", encoding="utf-8") as f:
-        json.dump(metadata, f, indent=2)
-
-    print()
-    print(f"Saved model to {model_path}")
-    print(f"Saved metadata to {metadata_path}")
+    print("== LIVE-DEPLOYABLE model (no condition features) ==")
+    _fit_and_save(
+        df, LIVE_FEATURE_SETS, live_outdir, LIVE_MODEL_FILENAME,
+        args.selection, args.oversample_high, True, args.window_readings,
+    )
+    if not args.skip_research and "Condition3" in df.columns:
+        print()
+        print("== RESEARCH-ONLY model (condition one-hots, known-condition rows only) ==")
+        known = df[df["Condition3"] != "unknown"].reset_index(drop=True)
+        _fit_and_save(
+            known, RESEARCH_FEATURE_SETS, outdir, RESEARCH_MODEL_FILENAME,
+            args.selection, args.oversample_high, False, args.window_readings,
+        )
 
 
 if __name__ == "__main__":

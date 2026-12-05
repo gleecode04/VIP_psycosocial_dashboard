@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+from imblearn.over_sampling import SMOTE
 from sklearn.metrics import (
     balanced_accuracy_score,
     confusion_matrix,
@@ -23,6 +24,7 @@ from sklearn.metrics import (
 
 TARGET_COLUMN = "Next_Posture_bad"
 GROUP_COLUMN = "participant"
+HIGH_LABEL = 2  # index of "high" in RISK_LEVELS (low, medium, high)
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,9 @@ def _metrics(y_true: np.ndarray, y_pred: np.ndarray, labels: tuple[int, ...] = (
     multiclass = len(labels) > 2
     average = "macro" if multiclass else "binary"
     metrics = {
+        "recall_high": float(recall_score(y_true, y_pred, labels=[HIGH_LABEL], average="macro", zero_division=0))
+        if multiclass
+        else None,
         "balanced_accuracy": float(balanced_accuracy_score(y_true, y_pred)),
         "f1": float(f1_score(y_true, y_pred, labels=labels, average=average, zero_division=0)),
         "precision": float(precision_score(y_true, y_pred, labels=labels, average=average, zero_division=0)),
@@ -84,18 +89,38 @@ def _pool_folds(folds: list[FoldResult]) -> EvalResult:
     return y_true, y_pred, per_fold_ba
 
 
+def oversample_high_fold(
+    X: pd.DataFrame, y: pd.Series, feature_columns: list[str]
+) -> tuple[pd.DataFrame, pd.Series]:
+    """SMOTE the "high" class up to parity with "medium" (training fold only).
+
+    Skipped when there are fewer than 2 high examples (SMOTE needs neighbors)
+    or when high is not the minority-by-count against medium.
+    """
+    n_high = int((y == HIGH_LABEL).sum())
+    n_medium = int((y == 1).sum())
+    if n_high < 2 or n_high >= n_medium:
+        return X, y
+    k_neighbors = min(5, n_high - 1)
+    smote = SMOTE(sampling_strategy={HIGH_LABEL: n_medium}, k_neighbors=k_neighbors, random_state=42)
+    X_res, y_res = smote.fit_resample(X.to_numpy(), y.to_numpy())
+    return pd.DataFrame(X_res, columns=feature_columns), pd.Series(y_res)
+
+
 def run_lopo(
     df: pd.DataFrame,
     feature_columns: list[str],
     model_builder: Callable[[], object],
     target_column: str = TARGET_COLUMN,
+    oversample_high: bool = False,
 ) -> list[FoldResult]:
     """Fit on all-but-one participant, predict the held-out one, for every participant.
 
     target_column defaults to the binary Next_Posture_bad target; pass
     "Next_Posture_risk" to evaluate the low/medium/high forecaster instead --
     sklearn's classifiers handle 3-class targets natively, so nothing else
-    about the fit/predict loop changes.
+    about the fit/predict loop changes. oversample_high applies SMOTE to the
+    training fold only, after the participant split.
     """
     folds = []
     for participant in sorted(df[GROUP_COLUMN].unique()):
@@ -105,7 +130,10 @@ def run_lopo(
             continue
 
         model = model_builder()
-        model.fit(train[feature_columns], train[target_column])
+        X_train, y_train = train[feature_columns], train[target_column]
+        if oversample_high:
+            X_train, y_train = oversample_high_fold(X_train, y_train, feature_columns)
+        model.fit(X_train, y_train)
         y_pred = model.predict(test[feature_columns])
         train_pred = model.predict(train[feature_columns])
 
@@ -206,7 +234,18 @@ def rank_key(result: EvalResult) -> tuple:
     return (result.pooled_metrics["balanced_accuracy"], result.pooled_metrics["f1"], stability)
 
 
-def best_result(results: list[EvalResult], max_gap: float = MAX_ACCEPTABLE_GENERALIZATION_GAP) -> EvalResult:
+def rank_key_high_recall(result: EvalResult) -> tuple:
+    """Higher pooled recall on "high" first, then balanced accuracy, then fold stability."""
+    ba_values = list(result.per_fold_balanced_accuracy.values())
+    stability = -float(np.std(ba_values)) if ba_values else 0.0
+    return (result.pooled_metrics["recall_high"], result.pooled_metrics["balanced_accuracy"], stability)
+
+
+def best_result(
+    results: list[EvalResult],
+    max_gap: float = MAX_ACCEPTABLE_GENERALIZATION_GAP,
+    key_fn: Callable = rank_key,
+) -> EvalResult:
     """Pick the top candidate by rank_key, first excluding high train/test gaps.
 
     A model that fits its training participants much better than it predicts
@@ -216,4 +255,4 @@ def best_result(results: list[EvalResult], max_gap: float = MAX_ACCEPTABLE_GENER
     """
     within_gap = [r for r in results if r.generalization_gap is None or r.generalization_gap <= max_gap]
     candidates = within_gap or results
-    return max(candidates, key=rank_key)
+    return max(candidates, key=key_fn)

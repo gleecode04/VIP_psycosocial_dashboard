@@ -131,6 +131,17 @@ def _round(value, ndigits=2):
     return round(value, ndigits)
 
 
+# Demo-only: rotate through a different frustration_rules.py cause each time the
+# scenario enters a "high" stage, so the mock poller exercises the cause-aware
+# voice feedback (frustration_coach.py) the same way the real DBR rules engine
+# would, without needing AWS or a real wristband for the demo.
+DEMO_CAUSES = [
+    ("rework", "Rework / Repeated Task Failure"),
+    ("schedule_pressure", "Schedule Pressure"),
+    ("equipment", "Equipment / Tool Problems"),
+]
+
+
 def scenario_loop():
     scenario = _build_scenario(SIM_MINUTES_PER_TICK)
     total_ticks = sum(hold for _, hold in scenario)
@@ -138,6 +149,7 @@ def scenario_loop():
     tick_index = 0
     minute_index = -1
     previous_stage = None
+    high_episode_index = -1
     risk_scorer = RollingRiskScorer()
 
     print(
@@ -153,10 +165,16 @@ def scenario_loop():
         minute_index += 1
 
         if stage == "high" and previous_stage != "high":
+            high_episode_index += 1
             print(f"[mock] *** STRESS LEVEL EXCEEDED *** scenario entered HIGH stage at tick={tick_index}")
         elif stage != "high" and previous_stage == "high":
             print(f"[mock] scenario left HIGH stage at tick={tick_index} -- back to {stage}")
         previous_stage = stage
+
+        if stage == "high":
+            cause, cause_label = DEMO_CAUSES[high_episode_index % len(DEMO_CAUSES)]
+        else:
+            cause, cause_label = None, None
 
         sim_time += timedelta(minutes=SIM_MINUTES_PER_TICK)
         iso_time = sim_time.isoformat(timespec="seconds")
@@ -186,6 +204,9 @@ def scenario_loop():
                 "confidence": confidence,
                 "ready": True,
                 "reason": None,
+                "cause": cause,
+                "cause_label": cause_label,
+                "source": "rules",
             },
             "mental_demand": {
                 "label": stage,

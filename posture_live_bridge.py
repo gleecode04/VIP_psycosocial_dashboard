@@ -4,7 +4,10 @@ This is the live-hardware counterpart to posture_live_replay.py: readings
 arrive from a browser's real Web Bluetooth connection to a Polar H10 (raw
 Ax/Ay/Az in g), POSTed one at a time to this process.
 
-Two live classification modes, chosen by POSTURE_LIVE_MODE env var:
+Two live classification modes, chosen per-session from the dashboard's mode
+toggle (POSTURE_LIVE_MODE env var only sets the default before any session
+has started; once a session is running the mode is locked server-side and
+cannot change until the session ends):
 
   "dbr" (default) -- posture_dbr.py's calibrated decision-based rule. Each
       session starts with a two-phase calibration: the wearer holds a
@@ -73,7 +76,11 @@ METADATA_PATH = ROOT / "models" / "posture_risk_forecast_model_metadata.json"
 
 PARTICIPANT_ID = os.environ.get("POSTURE_DEMO_PARTICIPANT_ID", "LIVE-POLAR-01")
 SPEAK_FEEDBACK = os.environ.get("POSTURE_SPEAK_FEEDBACK", "1").lower() not in ("0", "false")
-LIVE_MODE = os.environ.get("POSTURE_LIVE_MODE", "dbr").lower()
+VALID_MODES = ("dbr", "ml")
+# Only the pre-session default (what the toggle shows before any session has
+# ever started on this process) -- once start_session() runs, the live mode
+# lives on the instance (self._mode), not this module global.
+DEFAULT_MODE = os.environ.get("POSTURE_LIVE_MODE", "dbr").lower()
 # One window's worth of readings (~1s), held still, is enough to average out
 # sensor noise for a neutral baseline without making the wearer wait long.
 CALIBRATION_READINGS = int(os.environ.get("POSTURE_CALIBRATION_READINGS", str(WINDOW_SIZE_READINGS)))
@@ -83,6 +90,13 @@ HIGH_RISK_MESSAGE = (  # "ml" mode fallback only; "dbr" mode builds a cause-spec
     "Please sit up and adjust your posture."
 )
 RESOLVED_MESSAGE = "Posture back to a safe range. Nice recovery."
+
+
+class SessionAlreadyActiveError(Exception):
+    """Raised when start_session(mode=...) is called while a session is
+    already running -- the mode toggle is locked server-side the moment a
+    session starts, so this can't be bypassed even by a stale/buggy client
+    that still sends a start request with a different mode."""
 
 
 def _load_model_and_features():
@@ -120,9 +134,12 @@ class PostureLiveBridge:
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._model, self._feature_columns = (None, None)
-        if LIVE_MODE == "ml":
-            self._model, self._feature_columns = _load_model_and_features()
+        # Eager-load the ML model regardless of starting mode: it's a small
+        # sklearn pipeline (negligible memory/startup cost) and the mode can
+        # now be chosen per-session, so it must already be available the
+        # moment any session picks "ml" -- no lazy/on-demand load path.
+        self._model, self._feature_columns = _load_model_and_features()
+        self._mode = DEFAULT_MODE
         self._engine = None
         self._buffer: list[tuple[float, GravitySample]] = []
         self._calibration_buffer: list[GravitySample] = []
@@ -138,16 +155,7 @@ class PostureLiveBridge:
             # disconnected -> idle -> calibrating -> calibrating_forward -> running
             "status": "disconnected",
             "polar_connected": False,
-            "mode": LIVE_MODE,
             "updated_at": None,
-            "source": (
-                "posture_live_bridge.py -- LIVE readings from a real Polar H10 "
-                "accelerometer stream (raw Ax/Ay/Az), classified by a "
-                + ("calibrated decision-based rule (Pitch-primary/Roll-secondary "
-                   "tilt decomposition + axis-pattern cause attribution)" if LIVE_MODE != "ml" else
-                   "trained ML model")
-                + ". Not replayed or scripted."
-            ),
             "replay_segment": None,
             "angle_deg": None,
             "tilt_deg": None,
@@ -161,6 +169,22 @@ class PostureLiveBridge:
             "feedback_event": None,
             "feedback_text": None,
             "system_message": None,
+        }
+        self.latest.update(self._mode_descriptor())
+
+    def _mode_descriptor(self) -> dict:
+        """mode/source fields depend on self._mode and must be recomputed
+        whenever the mode changes (construction, and each start_session)."""
+        return {
+            "mode": self._mode,
+            "source": (
+                "posture_live_bridge.py -- LIVE readings from a real Polar H10 "
+                "accelerometer stream (raw Ax/Ay/Az), classified by a "
+                + ("calibrated decision-based rule (Pitch-primary/Roll-secondary "
+                   "tilt decomposition + axis-pattern cause attribution)" if self._mode != "ml" else
+                   "trained ML model")
+                + ". Not replayed or scripted."
+            ),
         }
 
     def _speak(self, text: str) -> None:
@@ -207,11 +231,42 @@ class PostureLiveBridge:
         self._static_cause = None
         self._static_since_t = None
 
-    def start_session(self) -> None:
-        """Also doubles as "Recalibrate": the dashboard's Restart button
-        calls this same endpoint, so re-zeroing mid-session (if the strap
-        shifted, or the wearer just wants a fresh baseline) never requires a
-        full Bluetooth reconnect.
+    def start_session(self, mode: str) -> None:
+        """Starts a new session in the given mode. The mode is locked the
+        moment a session is active -- a second start_session() call with a
+        different mode while one is already running is rejected rather than
+        silently remoding mid-session (see SessionAlreadyActiveError).
+        Recalibrating mid-session goes through restart_session() instead,
+        which deliberately takes no mode argument.
+        """
+        mode = mode.lower()
+        if mode not in VALID_MODES:
+            raise ValueError(f"invalid posture mode {mode!r}; must be one of {VALID_MODES}")
+        with self._lock:
+            if self._session_active:
+                raise SessionAlreadyActiveError(
+                    "session already active; mode is locked until disconnect/restart"
+                )
+            if not self.latest["polar_connected"]:
+                return
+            self._mode = mode
+            self._reset_session_state()
+            self._session_active = True
+            self.latest.update(self._mode_descriptor())
+            self.latest.update({
+                "status": "calibrating",
+                "consecutive_high": 0,
+                "feedback_active": False,
+                "feedback_event": None,
+                "feedback_text": None,
+                "system_message": None,
+            })
+
+    def restart_session(self) -> None:
+        """Recalibrate: re-zeroes the current session (strap shifted, or the
+        wearer just wants a fresh baseline) without a full Bluetooth
+        reconnect -- and, structurally, without the ability to change mode,
+        since this method takes no mode argument at all.
         """
         with self._lock:
             if not self.latest["polar_connected"]:
@@ -243,10 +298,10 @@ class PostureLiveBridge:
                 self._calibration_buffer.clear()
                 # "ml" mode has no phase 2 -- it's untouched, still on the
                 # legacy fixed-axis formula (see module docstring).
-                self.latest["status"] = "running" if LIVE_MODE == "ml" else "calibrating_forward"
+                self.latest["status"] = "running" if self._mode == "ml" else "calibrating_forward"
                 return
 
-            if LIVE_MODE != "ml" and self._frame is None:
+            if self._mode != "ml" and self._frame is None:
                 # Phase 2 ("dbr" mode only): hold a slight forward lean, so
                 # calibrate_axes() can isolate Pitch (primary severity
                 # signal) from Roll (secondary, cause-only) -- see
@@ -274,7 +329,7 @@ class PostureLiveBridge:
         pitch_deg_val = None
         roll_deg_val = None
 
-        if LIVE_MODE == "ml":
+        if self._mode == "ml":
             pred_label, window_features = self._predict_with_model(timestamps, samples)
             cause = None
             feedback_text = None
@@ -349,7 +404,7 @@ class PostureLiveBridge:
         system_message = None
         for event in events:
             if event.kind == "high_risk_feedback":
-                text = build_voice_message(HIGH, cause) if LIVE_MODE != "ml" else HIGH_RISK_MESSAGE
+                text = build_voice_message(HIGH, cause) if self._mode != "ml" else HIGH_RISK_MESSAGE
                 text = text or HIGH_RISK_MESSAGE
                 system_message = {
                     "text": text, "kind": "high_risk_feedback",
